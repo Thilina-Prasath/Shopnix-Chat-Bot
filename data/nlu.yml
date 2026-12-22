@@ -1,0 +1,170 @@
+version: "3.1"
+
+nlu:
+- intent: greet
+  examples: |
+    - hey
+    - hello
+    - hi
+    - hello there
+    - good morning
+    - good evening
+    - moin
+    - hey there
+    - let's go
+    - hey dude
+    - goodmorning
+    - goodevening
+    - good afternoon
+
+- intent: goodbye
+  examples: |
+    - cu
+    - good by
+    - cee you later
+    - good night
+    - bye
+    - goodbye
+    - have a nice day
+    - see you around
+    - bye bye
+    - see you later
+
+- intent: affirm
+  examples: |
+    - yes
+    - y
+    - indeed
+    - of course
+    - that sounds good
+    - correct
+
+- intent: deny
+  examples: |
+    - no
+    - n
+    - never
+    - I don't think so
+    - don't like that
+    - no way
+    - not really
+
+- intent: mood_great
+  examples: |
+    - perfect
+    - great
+    - amazing
+    - feeling like a king
+    - wonderful
+    - I am feeling very good
+    - I am great
+    - I am amazing
+    - I am going to save the world
+    - super stoked
+    - extremely good
+    - so so perfect
+    - so good
+    - so perfect
+
+- intent: mood_unhappy
+  examples: |
+    - my day was horrible
+    - I am sad
+    - I don't feel very well
+    - I am disappointed
+    - super sad
+    - I'm so sad
+    - sad
+    - very sad
+    - unhappy
+    - not good
+    - not very good
+    - extremly sad
+    - so saad
+    - so sad
+
+- intent: bot_challenge
+  examples: |
+    - are you a bot?
+    - are you a human?
+    - am I talking to a bot?
+    - am I talking to a human?
+
+- intent: check_order_status
+  examples: |
+    - මගේ ඕඩර් එක කොහෙද?
+    - I want to track my order
+    - where is my package
+    - order status එක මොකක්ද?
+    - මගේ බඩු ටික තාම ආවේ නෑ
+    - track order
+    - check my order status
+
+- intent: provide_order_id
+  examples: |
+    - [CBC00002](order_id)
+    - [CBC00010](order_id)
+    - [CBC00150](order_id)
+    - [CBC00025](order_id)
+    - මගේ order id එක [CBC00005](order_id)
+    - මගේ අංකය [CBC00010](order_id)
+    - my order is [CBC00150](order_id)
+    - my order id is [CBC00002](order_id)
+    - track order [CBC00012](order_id)
+    - check order [CBC00020](order_id)
+    - status of order [CBC00033](order_id)
+    - where is order [CBC00045](order_id)
+
+- intent: ask_product_info
+  examples: |
+    - [Men's T-Shirts](product_name) එකේ මිල කීයද?
+    - [Women's Leggings](product_name) එකේ මිල කීයද?
+    - [Men's T-Shirts](product_name) ගැන විස්තර කියන්න
+    - [Women's Leggings](product_name) ගැන විස්තර කියන්න
+    - [Footwear Sneakers](product_name) ගැන විස්තර කියන්න
+    - [Accessories Bags](product_name) ගැන විස්තර කියන්න
+    - [shirt](product_name) එකේ ගාණ කීයද
+    - [Nike Air Max 90](product_name) ගැන විස්තර කියන්න
+    - [Nike Air Max 90](product_name) එකේ මිල කීයද?
+    - [Men's Denim Short](product_name) එකේ ගාණ කීයද
+    - [Checkered V-Neck Polo](product_name) තියෙනවද?
+    - [Nike Motiva 2](product_name) එකේ මිල කීයද?
+    - what is the price of [Checkered V-Neck Polo](product_name)
+    - what is the price of [Nike Motiva 2](product_name)
+    - what price of [Nike Motiva 2](product_name)
+    - what price of [Adidas Samba 2](product_name)
+    - price of [Nike Air Force 1](product_name)
+    - price of [Puma RS-X 3](product_name)
+    - how much is [Nike Motiva 2](product_name)
+    - how much does [Nike Air Max 90](product_name) cost
+    - tell me the price of [Nike Motiva 2](product_name)
+    - [Nike Motiva 2](product_name) price
+    - [Checkered V-Neck Polo](product_name) price
+    - I want to know about [Checkered Polo](product_name)
+    - I want to know about [Women's Bermuda Shorts](product_name)
+    - tell me about [Nike Motiva 2](product_name)
+    - details of [Nike Air Force 1](product_name)
+
+- intent: filter_products_by_price
+  examples: |
+    - what is item collection more than price [20000](price_amount)
+    - show items more than [20000](price_amount)
+    - products above [15000](price_amount)
+    - items over [10000](price_amount)
+    - show products greater than [25000](price_amount)
+    - items under [5000](price_amount)
+    - products less than [10000](price_amount)
+    - show me clothes below [8000](price_amount)
+    - collection under price [15000](price_amount)
+    - what items are cheaper than [7500](price_amount)
+    - [20000](price_amount) ට වැඩි items මොනවද
+    - [10000](price_amount) ට අඩු products පෙන්වන්න
+
+- regex: product_name
+  examples: |
+    - .*(?= ගැන විස්තර කියන්න)
+    - .*(?= එකේ මිල කීයද)
+
+- regex: order_id
+  examples: |
+    - \bCBC\d{4,}\b
