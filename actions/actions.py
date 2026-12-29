@@ -19,8 +19,8 @@ BOT_API_KEY = os.getenv("BOT_API_KEY", "")
 
 def call_backend(
     path: str,
-    params: Dict[str, Any] = None,
-    max_retries: int = 2,
+    params: Optional[Dict[str, Any]] = None,
+    max_retries: int = 3,
 ) -> requests.Response:
     if not BOT_API_KEY:
         raise ValueError("BOT_API_KEY is missing in shopnix-bot/.env")
@@ -31,24 +31,33 @@ def call_backend(
         "Connection": "close",
     }
     last_error = None
+    last_response = None
+    deadline = time.time() + 20.0
 
     for attempt in range(max_retries):
+        remaining = deadline - time.time()
+        if attempt > 0 and remaining <= 1.0:
+            break
+        read_timeout = max(2.0, min(10.0, remaining))
         t0 = time.time()
         try:
             response = requests.get(
                 url,
                 params=params,
                 headers=headers,
-                timeout=(5, 10),
+                timeout=(5, read_timeout),
             )
+            last_response = response
             if response.status_code in (502, 503, 504) and attempt < max_retries - 1:
+                wait_sec = 2.0 if response.status_code == 503 else 0.5
                 print(
                     f"Backend HTTP {response.status_code} (attempt {attempt + 1}/{max_retries}) "
-                    f"for {path} in {time.time() - t0:.2f}s - retrying",
+                    f"for {path} in {time.time() - t0:.2f}s - retrying in {wait_sec}s",
                     flush=True,
                 )
-                time.sleep(0.4)
-                continue
+                if deadline - time.time() > wait_sec + 1.5:
+                    time.sleep(wait_sec)
+                    continue
             return response
         except requests.RequestException as err:
             last_error = err
@@ -57,9 +66,13 @@ def call_backend(
                 f"for {path} after {time.time() - t0:.2f}s: {type(err).__name__}: {err}",
                 flush=True,
             )
-            if attempt < max_retries - 1:
-                time.sleep(0.4)
+            if attempt < max_retries - 1 and deadline - time.time() > 2.0:
+                time.sleep(0.5)
+                continue
+            raise
 
+    if last_response is not None:
+        return last_response
     raise last_error
 
 
@@ -108,6 +121,54 @@ def extract_product_name(text: str) -> Optional[str]:
         return None
 
     return cleaned
+
+
+def lookup_product_and_reply(
+    dispatcher: CollectingDispatcher,
+    product_name: str,
+) -> None:
+    try:
+        resp = call_backend("/api/chat/bot/product", params={"name": product_name})
+
+        if resp.status_code == 404:
+            dispatcher.utter_message(
+                text=f"Sorry, we could not find a product named '{product_name}' in our store."
+            )
+        elif resp.ok:
+            product = resp.json().get("product", {})
+            p_name = product.get("name", product_name)
+            price = product.get("price")
+            colors = product.get("colors", [])
+
+            if price is not None:
+                response_text = (
+                    f"According to our system, '{p_name}' "
+                    f"is priced at Rs. {format_price(price)}."
+                )
+            else:
+                response_text = (
+                    f"According to our system, the price for '{p_name}' "
+                    f"is not listed."
+                )
+
+            if colors and isinstance(colors, list):
+                color_string = ", ".join(map(str, colors))
+                response_text += (
+                    f" This product is available in the following colors: {color_string}."
+                )
+
+            dispatcher.utter_message(text=response_text)
+        else:
+            print(f"----- PRODUCT API ERROR -----: {resp.status_code} {resp.text}", flush=True)
+            dispatcher.utter_message(
+                text="An error occurred while fetching product details."
+            )
+
+    except Exception as e:
+        print(f"----- PRODUCT API ERROR -----: {type(e).__name__}: {e}", flush=True)
+        dispatcher.utter_message(
+            text="An error occurred while connecting to the store service."
+        )
 
 
 class ActionCheckDatabaseStatus(Action):
@@ -179,51 +240,7 @@ class ActionGetProductInfo(Action):
             )
             return [SlotSet("product_name", None)]
 
-        product_name = str(product_name).strip()
-
-        try:
-            resp = call_backend("/api/chat/bot/product", params={"name": product_name})
-
-            if resp.status_code == 404:
-                dispatcher.utter_message(
-                    text=f"Sorry, we could not find a product named '{product_name}' in our store."
-                )
-            elif resp.ok:
-                product = resp.json().get("product", {})
-                p_name = product.get("name", product_name)
-                price = product.get("price")
-                colors = product.get("colors", [])
-
-                if price is not None:
-                    response_text = (
-                        f"According to our system, '{p_name}' "
-                        f"is priced at Rs. {format_price(price)}."
-                    )
-                else:
-                    response_text = (
-                        f"According to our system, the price for '{p_name}' "
-                        f"is not listed."
-                    )
-
-                if colors and isinstance(colors, list):
-                    color_string = ", ".join(map(str, colors))
-                    response_text += (
-                        f" This product is available in the following colors: {color_string}."
-                    )
-
-                dispatcher.utter_message(text=response_text)
-            else:
-                print(f"----- PRODUCT API ERROR -----: {resp.status_code} {resp.text}", flush=True)
-                dispatcher.utter_message(
-                    text="An error occurred while fetching product details."
-                )
-
-        except Exception as e:
-            print(f"----- PRODUCT API ERROR -----: {type(e).__name__}: {e}", flush=True)
-            dispatcher.utter_message(
-                text="An error occurred while connecting to the store service."
-            )
-
+        lookup_product_and_reply(dispatcher, str(product_name).strip())
         return [SlotSet("product_name", None)]
 
 
@@ -237,9 +254,38 @@ class ActionFilterProductsByPrice(Action):
         tracker: Tracker,
         domain: Dict[Text, Any],
     ) -> List[Dict[Text, Any]]:
-        raw_price = tracker.get_slot("price_amount")
-        user_text = (tracker.latest_message.get("text") or "").lower()
+        original_text = (tracker.latest_message.get("text") or "").strip()
+        user_text = original_text.lower()
 
+        has_greater = bool(
+            re.search(r"\b(?:more\s+than|above|over|greater|higher)\b|වැඩි|>", user_text)
+        )
+        has_lte_op = bool(re.search(r"<=", user_text))
+        has_less = bool(
+            re.search(
+                r"\b(?:less\s+than|below|under|cheaper|lower)\b|අඩු|<(?!=)",
+                user_text,
+            )
+        )
+        has_lte_cue = bool(
+            re.search(
+                r"\b(?:up\s*to|upto|within|budget|max|maximum|not\s+more\s+than|no\s+more\s+than|at\s+or\s+below|lkr|rupees?|items?|products?)\b"
+                r"|\brs\.?(?=\s|\d|$)|රු|ඇතුළත",
+                user_text,
+            )
+        )
+        is_standalone_amount = bool(
+            re.fullmatch(r"(?:rs\.?|lkr|රු\.?)?\s*\d[\d,]*(?:\.\d+)?", user_text)
+        )
+
+        # Bare product names with digits (e.g. "Essentials 3-Stripes Single Jersey Tee")
+        if not (has_greater or has_lte_op or has_less or has_lte_cue or is_standalone_amount):
+            fallback_name = extract_product_name(original_text) or original_text
+            if fallback_name:
+                lookup_product_and_reply(dispatcher, fallback_name)
+                return [SlotSet("price_amount", None), SlotSet("product_name", None)]
+
+        raw_price = tracker.get_slot("price_amount")
         if not raw_price:
             match = re.search(r"\d[\d,]*(?:\.\d+)?", user_text)
             raw_price = match.group(0) if match else None
@@ -257,13 +303,13 @@ class ActionFilterProductsByPrice(Action):
             dispatcher.utter_message(text="Please provide a valid price value.")
             return [SlotSet("price_amount", None)]
 
-        greater_keywords = ["more than", "above", "over", "greater", "higher", "වැඩි", ">"]
-        less_keywords = ["less than", "below", "under", "cheaper", "lower", "අඩු", "<"]
-
-        if any(k in user_text for k in greater_keywords):
+        if has_greater:
             op_key = "gt"
             label = "above"
-        elif any(k in user_text for k in less_keywords):
+        elif has_lte_op:
+            op_key = "lte"
+            label = "at or below"
+        elif has_less:
             op_key = "lt"
             label = "under"
         else:
