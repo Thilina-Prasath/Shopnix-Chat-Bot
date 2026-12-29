@@ -1,0 +1,31 @@
+recipe: default.v1
+assistant_id: 20261002-003621-acoustic-boulevard
+language: en
+
+pipeline:
+  - name: WhitespaceTokenizer
+  - name: RegexFeaturizer
+  - name: LexicalSyntacticFeaturizer
+  - name: CountVectorsFeaturizer
+  - name: CountVectorsFeaturizer
+    analyzer: char_wb
+    min_ngram: 1
+    max_ngram: 3
+  - name: DIETClassifier
+    epochs: 80
+    constrain_similarities: true
+    number_of_transformer_layers: 1
+    transformer_size: 64
+    number_of_attention_heads: 4
+    embedding_dimension: 16
+    hidden_layers_sizes:
+      text: [64]
+  - name: EntitySynonymMapper
+  - name: FallbackClassifier
+    threshold: 0.3
+    ambiguity_threshold: 0.1
+
+policies:
+  - name: MemoizationPolicy
+    max_history: 3
+  - name: RulePolicy

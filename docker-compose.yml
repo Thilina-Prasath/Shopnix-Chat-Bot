@@ -1,0 +1,72 @@
+services:
+  action_server:
+    build:
+      context: .
+      dockerfile: Dockerfile.actions
+    container_name: shopnix-actions
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./actions:/app/actions:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  rasa:
+    image: rasa/rasa:3.6.21
+    container_name: shopnix-rasa
+    restart: unless-stopped
+    depends_on:
+      - action_server
+    environment:
+      - TF_NUM_INTRAOP_THREADS=1
+      - TF_NUM_INTEROP_THREADS=1
+      - OMP_NUM_THREADS=1
+      - MALLOC_ARENA_MAX=2
+    command:
+      - run
+      - --model
+      - /app/models
+      - --endpoints
+      - /app/endpoints.yml
+      - --credentials
+      - /app/credentials.yml
+      - --port
+      - "5005"
+    volumes:
+      - ./models:/app/models:ro
+      - ./endpoints.docker.yml:/app/endpoints.yml:ro
+      - ./credentials.docker.yml:/app/credentials.yml:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: shopnix-caddy
+    restart: unless-stopped
+    depends_on:
+      - rasa
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -2,7 +2,7 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Text
+from typing import Any, Dict, List, Optional, Text
 
 import requests
 from dotenv import load_dotenv
@@ -16,8 +16,6 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 BACKEND_API_URL = os.getenv("BACKEND_API_URL", "http://127.0.0.1:3000").rstrip("/")
 BOT_API_KEY = os.getenv("BOT_API_KEY", "")
 
-_session = requests.Session()
-
 
 def call_backend(
     path: str,
@@ -28,29 +26,39 @@ def call_backend(
         raise ValueError("BOT_API_KEY is missing in shopnix-bot/.env")
 
     url = f"{BACKEND_API_URL}{path}"
-    headers = {"x-bot-api-key": BOT_API_KEY}
+    headers = {
+        "x-bot-api-key": BOT_API_KEY,
+        "Connection": "close",
+    }
     last_error = None
 
     for attempt in range(max_retries):
+        t0 = time.time()
         try:
-            response = _session.get(
+            response = requests.get(
                 url,
                 params=params,
                 headers=headers,
-                timeout=(10, 25),
+                timeout=(5, 10),
             )
             if response.status_code in (502, 503, 504) and attempt < max_retries - 1:
-                time.sleep(0.6)
+                print(
+                    f"Backend HTTP {response.status_code} (attempt {attempt + 1}/{max_retries}) "
+                    f"for {path} in {time.time() - t0:.2f}s - retrying",
+                    flush=True,
+                )
+                time.sleep(0.4)
                 continue
             return response
         except requests.RequestException as err:
             last_error = err
             print(
                 f"Backend HTTP error (attempt {attempt + 1}/{max_retries}) "
-                f"for {path}: {type(err).__name__}: {err}"
+                f"for {path} after {time.time() - t0:.2f}s: {type(err).__name__}: {err}",
+                flush=True,
             )
             if attempt < max_retries - 1:
-                time.sleep(0.6)
+                time.sleep(0.4)
 
     raise last_error
 
@@ -66,6 +74,40 @@ def format_price(value: Any) -> str:
         return f"{num:,.0f}" if num.is_integer() else f"{num:,.2f}"
     except (TypeError, ValueError):
         return str(value)
+
+
+def extract_product_name(text: str) -> Optional[str]:
+    if not text:
+        return None
+
+    cleaned = text.strip()
+    cleaned = re.sub(
+        r"^(?:please\s+|can you\s+|tell me\s+|show me\s+)?"
+        r"(?:(?:what(?:'s| is)?\s+(?:the\s+)?)?(?:price|cost|rate|details?|info(?:rmation)?)\s+(?:of|for|about)\s+"
+        r"|(?:price|cost|rate)\s+"
+        r"|how\s+much\s+(?:is|for|does)\s+"
+        r"|details?\s+about\s+"
+        r"|tell\s+me\s+about\s+"
+        r"|do\s+you\s+have\s+)",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\s*(?:එකේ\s+(?:මිල|ගාණ|ගැන).*|ගැන\s+විස්තර.*|විස්තර\s+කියන්න.*|මිල\s+කීයද.*|ගාණ\s+කීයද.*|තියෙනවද.*)$",
+        "",
+        cleaned,
+    )
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ?.!,")
+
+    if len(cleaned) < 2 or re.fullmatch(
+        r"(?:what(?:'s| is)?\s+(?:the\s+)?)?(?:price|cost|rate|product|item|details?|info(?:rmation)?)",
+        cleaned,
+        flags=re.IGNORECASE,
+    ):
+        return None
+
+    return cleaned
 
 
 class ActionCheckDatabaseStatus(Action):
@@ -101,13 +143,13 @@ class ActionCheckDatabaseStatus(Action):
                     text=f"Your order {display_id} is currently in '{status}' status."
                 )
             else:
-                print(f"----- ORDER API ERROR -----: {resp.status_code} {resp.text}")
+                print(f"----- ORDER API ERROR -----: {resp.status_code} {resp.text}", flush=True)
                 dispatcher.utter_message(
                     text="An error occurred while checking your order status."
                 )
 
         except Exception as e:
-            print(f"----- ORDER API ERROR -----: {type(e).__name__}: {e}")
+            print(f"----- ORDER API ERROR -----: {type(e).__name__}: {e}", flush=True)
             dispatcher.utter_message(
                 text="An error occurred while connecting to the store service."
             )
@@ -126,6 +168,10 @@ class ActionGetProductInfo(Action):
         domain: Dict[Text, Any],
     ) -> List[Dict[Text, Any]]:
         product_name = tracker.get_slot("product_name")
+
+        if not product_name or not str(product_name).strip():
+            user_text = tracker.latest_message.get("text") or ""
+            product_name = extract_product_name(user_text)
 
         if not product_name or not str(product_name).strip():
             dispatcher.utter_message(
@@ -167,13 +213,13 @@ class ActionGetProductInfo(Action):
 
                 dispatcher.utter_message(text=response_text)
             else:
-                print(f"----- PRODUCT API ERROR -----: {resp.status_code} {resp.text}")
+                print(f"----- PRODUCT API ERROR -----: {resp.status_code} {resp.text}", flush=True)
                 dispatcher.utter_message(
                     text="An error occurred while fetching product details."
                 )
 
         except Exception as e:
-            print(f"----- PRODUCT API ERROR -----: {type(e).__name__}: {e}")
+            print(f"----- PRODUCT API ERROR -----: {type(e).__name__}: {e}", flush=True)
             dispatcher.utter_message(
                 text="An error occurred while connecting to the store service."
             )
@@ -249,13 +295,13 @@ class ActionFilterProductsByPrice(Action):
                         text=f"Sorry, there are currently no products {label} Rs. {amount_display} in our store."
                     )
             else:
-                print(f"----- PRICE FILTER API ERROR -----: {resp.status_code} {resp.text}")
+                print(f"----- PRICE FILTER API ERROR -----: {resp.status_code} {resp.text}", flush=True)
                 dispatcher.utter_message(
                     text="An error occurred while filtering products."
                 )
 
         except Exception as e:
-            print(f"----- PRICE FILTER API ERROR -----: {type(e).__name__}: {e}")
+            print(f"----- PRICE FILTER API ERROR -----: {type(e).__name__}: {e}", flush=True)
             dispatcher.utter_message(
                 text="An error occurred while connecting to the store service."
             )

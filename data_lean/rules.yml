@@ -1,0 +1,38 @@
+version: "3.1"
+
+rules:
+
+- rule: Greet user anytime
+  steps:
+  - intent: greet
+  - action: utter_greet
+
+- rule: Say goodbye anytime the user says goodbye
+  steps:
+  - intent: goodbye
+  - action: utter_goodbye
+
+- rule: Say 'I am a bot' anytime the user challenges
+  steps:
+  - intent: bot_challenge
+  - action: utter_iamabot
+
+- rule: Ask for order ID when user checks order status
+  steps:
+  - intent: check_order_status
+  - action: utter_order_status
+
+- rule: Check order status when user provides order ID
+  steps:
+  - intent: provide_order_id
+  - action: action_check_database_status
+
+- rule: Get product info anytime user asks
+  steps:
+  - intent: ask_product_info
+  - action: action_get_product_info
+
+- rule: Filter products by price
+  steps:
+  - intent: filter_products_by_price
+  - action: action_filter_products_by_price
